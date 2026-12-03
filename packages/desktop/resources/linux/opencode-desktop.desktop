@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CrimeCode (legacy launcher)
+Comment=Hidden entry kept so old desktop pins resolve to CrimeCode
+Exec=/opt/CrimeCode/ai.crimecode %U
+Icon=ai.crimecode
+Terminal=false
+StartupWMClass=ai.crimecode.desktop
+NoDisplay=true

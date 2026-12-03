@@ -1,0 +1,200 @@
+diff --git a/dist/client/bundledDevClient.mjs b/dist/client/bundledDevClient.mjs
+index 4c4a3f6f884795001ffbae43cd3c3d6bf84169dc..b5e80b68140824e7460439b125eec8ec3fa14e8a 100644
+--- a/dist/client/bundledDevClient.mjs
++++ b/dist/client/bundledDevClient.mjs
+@@ -1796,6 +1796,13 @@ function injectQuery(url, queryToInject) {
+ if (typeof DevRuntime !== "undefined") {
+ 	var _ref;
+ 	class ViteDevRuntime extends DevRuntime {
++		payloadDelivered(filename) {
++			transport.send({
++				type: "custom",
++				event: "vite:bundled-dev:payload-delivered",
++				data: { filename }
++			});
++		}
+ 		createModuleHotContext(moduleId) {
+ 			const ctx = new BundledDevHMRContext(bundledDevHmrClient, moduleId);
+ 			ctx._internal = {
+diff --git a/dist/node/chunks/node.js b/dist/node/chunks/node.js
+index 1e4dd039288a2e89a586b0838875acd271d5b01e..7497bdeaf3404871c05ea64eec1889d502929fa2 100644
+--- a/dist/node/chunks/node.js
++++ b/dist/node/chunks/node.js
+@@ -25926,50 +25926,65 @@ async function generateFallbackHtml(server) {
+-  <style>
+-    :root {
+-      --page-bg: #ffffff;
+-      --text-color: #1d1d1f;
+-      --spinner-track: #f5f5f7;
+-      --spinner-accent: #0071e3;
+-    }
+-    @media (prefers-color-scheme: dark) {
+-      :root {
+-        --page-bg: #1e1e1e;
+-        --text-color: #f5f5f5;
+-        --spinner-track: #424242;
+-      }
+-    }
+-
+-    body {
+-      margin: 0;
+-      min-height: 100vh;
+-      display: flex;
+-      background-color: var(--page-bg);
+-      color: var(--text-color);
+-    }
+-
+-    .container {
+-      margin: auto;
+-      padding: 2rem;
+-      text-align: center;
+-      border-radius: 1rem;
+-    }
+-
+-    .spinner {
+-      width: 3rem;
+-      height: 3rem;
+-      margin: 2rem auto;
+-      border: 3px solid var(--spinner-track);
+-      border-top-color: var(--spinner-accent);
+-      border-radius: 50%;
+-      animation: spin 1s linear infinite;
+-    }
+-
+-    @keyframes spin { to { transform: rotate(360deg) } }
+-  </style>
+-</head>
+-<body>
+-  <div class="container">
+-    <h1>Bundling in progress</h1>
+-    <p>The page will automatically reload when ready.</p>
+-    <div class="spinner"></div>
+-  </div>
+-</body>
++  <style>
++    :root {
++      color-scheme: dark;
++      --page-bg: #080808;
++      --text-color: #f4f4f5;
++      --muted: #8b8b93;
++      --spinner-track: #26101a;
++      --spinner-accent: #e11d48;
++    }
++
++    * {
++      box-sizing: border-box;
++    }
++
++    body {
++      margin: 0;
++      min-height: 100vh;
++      display: flex;
++      background-color: var(--page-bg);
++      color: var(--text-color);
++      font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
++    }
++
++    .container {
++      margin: auto;
++      padding: 2rem;
++      text-align: center;
++    }
++
++    h1 {
++      margin: 0;
++      font-size: 1.5rem;
++      font-weight: 700;
++      letter-spacing: 0.3em;
++      text-transform: uppercase;
++    }
++
++    p {
++      margin: 0.9rem 0 0;
++      color: var(--muted);
++      font-size: 0.8rem;
++      letter-spacing: 0.18em;
++      text-transform: uppercase;
++    }
++
++    .spinner {
++      width: 2.25rem;
++      height: 2.25rem;
++      margin: 2.25rem auto 0;
++      border: 2px solid var(--spinner-track);
++      border-top-color: var(--spinner-accent);
++      border-radius: 50%;
++      animation: spin 0.9s linear infinite;
++    }
++
++    @keyframes spin { to { transform: rotate(360deg) } }
++  </style>
++</head>
++<body>
++  <div class="container">
++    <h1>Crime Code</h1>
++    <p>On your way please wait</p>
++    <div class="spinner"></div>
++  </div>
++</body>
+@@ -26479,7 +26479,6 @@ function memoryFilesMiddleware(server) {
+ 			const mime = lookup(filePath);
+ 			if (mime) res.setHeader("Content-Type", mime);
+ 			for (const name in headers) res.setHeader(name, headers[name]);
+-			res.on("finish", () => bundledDev.markPayloadDelivered(filePath));
+ 			return res.end(file.source);
+ 		}
+ 		next();
+@@ -26509,7 +26508,6 @@ function triggerLazyBundlingMiddleware(server) {
+ 		}
+ 		if (result == null) return next();
+ 		res.setHeader("Content-Type", "application/javascript");
+-		res.on("finish", () => bundledDev.markPayloadDelivered(result.filename));
+ 		return res.end(result.code);
+ 	};
+ }
+@@ -35325,6 +35323,9 @@ var BundledDev = class {
+ 			this.clients.setupIfNeeded(client, payload.clientId);
+ 			this.devEngine.registerClient(payload.clientId);
+ 		});
++		this.environment.hot.on("vite:bundled-dev:payload-delivered", (payload) => {
++			this.markPayloadDelivered(payload.filename);
++		});
+ 		this.environment.hot.on("vite:client:connect", (_payload, client) => {
+ 			if (this.lastBuildError) {
+ 				debug$1?.("REPLAY: replaying last build error to newly connected client");
+@@ -35457,12 +35458,11 @@ var BundledDev = class {
+ 		debug$1?.(`TRIGGER-LAZY: trigger lazy bundling for module ${moduleId} for client ${clientId}`);
+ 		const result = await this.devEngine.compileEntry(moduleId, clientId);
+ 		this.pendingPayloadFilenames.add(result.filename);
+-		return result;
++		return { filename: result.filename, code: result.code + payloadDeliveredAck(result.filename) };
+ 	}
+ 	/**
+-	* Called by the serving middlewares when the response for a payload completed.
+-	* Only delivered payloads are recorded on the server's per-client ship map, so
+-	* later chunks may omit a module only if the payload carrying it was delivered.
++	* Called after the client evaluates a payload and registers its factories.
++	* HTTP response completion alone does not mean the factories are available.
+ 	*
+ 	* Note: the payload filename is unique across all clients.
+ 	*/
+@@ -35534,7 +35534,7 @@ var BundledDev = class {
+ 			code: typeof hmrOutput.code === "string" ? "[code]" : hmrOutput.code
+ 		});
+ 		this.pendingPayloadFilenames.add(hmrOutput.filename);
+-		this.memoryFiles.set(hmrOutput.filename, { source: hmrOutput.code + "\n; export {}" });
++		this.memoryFiles.set(hmrOutput.filename, { source: hmrOutput.code + payloadDeliveredAck(hmrOutput.filename) + "\n; export {}" });
+ 		if (hmrOutput.sourcemapFilename && hmrOutput.sourcemap) this.memoryFiles.set(hmrOutput.sourcemapFilename, { source: hmrOutput.sourcemap });
+ 		client.send({
+ 			type: "bundled-dev-update",
+@@ -35577,6 +35577,10 @@ var Clients = class {
+ 		}
+ 	}
+ };
++// Backport https://github.com/vitejs/vite/pull/23373.
++function payloadDeliveredAck(filename) {
++	return `\n;__rolldown_runtime__.payloadDelivered(${JSON.stringify(filename)});`;
++}
+ function debounce(time, cb) {
+ 	let timer;
+ 	return () => {
