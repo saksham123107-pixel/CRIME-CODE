@@ -1,0 +1,9 @@
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "description": "Example bundle with a command, a skill, an agent, and an MCP server.",
+  "author": {
+    "name": "CrimeCode"
+  },
+  "license": "MIT"
+}

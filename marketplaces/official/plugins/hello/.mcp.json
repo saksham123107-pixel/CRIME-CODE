@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "hello-context": {
+      "type": "local",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-everything"],
+      "disabled": true
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "crimecode-examples",
+  "owner": {
+    "name": "CrimeCode"
+  },
+  "description": "Example plugins that use the Claude-compatible marketplace layout.",
+  "version": "1.0.0",
+  "plugins": [
+    {
+      "name": "hello",
+      "source": "./plugins/hello",
+      "description": "Adds a greeting command, a skill, a reviewer agent, and a disabled demo MCP server.",
+      "version": "1.0.0",
+      "category": "examples",
+      "tags": ["example", "getting-started"]
+    }
+  ]
+}

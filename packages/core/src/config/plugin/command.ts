@@ -1,6 +1,6 @@
 export * as ConfigCommandPlugin from "./command.js"
 
-import { define } from "@opencode/plugin/effect/plugin"
+import { define, type Context } from "@opencode/plugin/effect/plugin"
 import type { Entry } from "@opencode/schema/config"
 import { ConfigCommand } from "@opencode/schema/config/command"
 import { AppProcess } from "@opencode/util/process"
@@ -8,6 +8,7 @@ import path from "path"
 import { Effect, Result, SchemaIssue, SchemaParser } from "effect"
 import { ChildProcess } from "effect/process"
 import { Agent } from "../../agent.js"
+import type { Definition as CommandDefinition } from "../../command.js"
 import { Config } from "../../config.js"
 import { Location } from "../../location.js"
 import { Session } from "../../session.js"
@@ -47,68 +48,11 @@ export const Plugin = define({
       load,
       reload: ctx.command.reload(),
     })
+    const services = { location, processes, shell, sessions, agents, subagents }
     yield* ctx.command.transform((editor) => {
       for (const document of loaded.documents) {
         for (const [name, command] of Object.entries(document.commands ?? {})) {
-          const subagent = command.subagent ?? command.subtask
-          editor.add({
-            name,
-            description: command.description,
-            execute: (input) =>
-              Effect.gen(function* () {
-                const agent = command.agent === undefined ? undefined : Agent.ID.make(command.agent)
-                const commandAgent = agent === undefined ? undefined : (yield* ctx.agent.get({ agentID: agent })).data
-                const model =
-                  command.model === undefined
-                    ? commandAgent?.model
-                    : {
-                        id: command.model.model,
-                        providerID: command.model.providerID,
-                        ...(command.model.variant === undefined ? {} : { variant: command.model.variant }),
-                      }
-                const text = yield* evaluateTemplate(command.template, input.prompt.text, {
-                  location,
-                  processes,
-                  shell,
-                })
-                if (subagent ?? commandAgent?.mode === "subagent") {
-                  const parent = yield* sessions.get(input.sessionID)
-                  const selected = yield* agents.select(agent ?? parent.agent)
-                  const child = yield* sessions.create({
-                    parentID: parent.id,
-                    title: command.description ?? name,
-                    agent: selected.id,
-                    model: model ?? selected.info?.model ?? parent.model,
-                  })
-                  yield* sessions.prompt({
-                    ...input.prompt,
-                    sessionID: child.id,
-                    text: ["You are a subagent spawned by another session.", text].join("\n"),
-                    resume: false,
-                  })
-                  const recovery = {
-                    kind: "subagent" as const,
-                    parentSessionID: parent.id,
-                    childSessionID: child.id,
-                    agent: selected.id,
-                    description: command.description ?? name,
-                  }
-                  yield* subagents.start(recovery)
-                  return
-                }
-                if (agent !== undefined) {
-                  const session = yield* ctx.session.get({ sessionID: input.sessionID })
-                  if (session.agent !== agent) yield* ctx.session.switchAgent({ sessionID: input.sessionID, agent })
-                }
-                if (model !== undefined) yield* ctx.session.switchModel({ sessionID: input.sessionID, model })
-                yield* ctx.session.prompt({
-                  ...input.prompt,
-                  sessionID: input.sessionID,
-                  text,
-                  delivery: input.delivery,
-                })
-              }).pipe(Effect.asVoid),
-          })
+          editor.add(createDefinition({ ctx, name, command, services }))
         }
       }
     })
@@ -160,6 +104,83 @@ const decode = Effect.fnUntraced(function* (directory: string, filepath: string,
     info: info.success,
   }
 })
+
+export interface DefinitionServices {
+  readonly location: Location.Info
+  readonly processes: AppProcess.Interface
+  readonly shell: ShellSelect.Interface
+  readonly sessions: Session.Interface
+  readonly agents: Agent.Interface
+  readonly subagents: SubagentJob.Interface
+}
+
+/**
+ * Builds a command definition from config-shaped command info and the services its execution needs.
+ * Marketplace bundles reuse this so their commands behave exactly like commands from config files.
+ */
+export function createDefinition(input: {
+  readonly ctx: Pick<Context, "agent" | "session">
+  readonly name: string
+  readonly command: ConfigCommand.Info
+  readonly services: DefinitionServices
+}): CommandDefinition {
+  const { ctx, name, command, services } = input
+  const subagent = command.subagent ?? command.subtask
+  return {
+    name,
+    description: command.description,
+    execute: (invocation) =>
+      Effect.gen(function* () {
+        const agent = command.agent === undefined ? undefined : Agent.ID.make(command.agent)
+        const commandAgent = agent === undefined ? undefined : (yield* ctx.agent.get({ agentID: agent })).data
+        const model =
+          command.model === undefined
+            ? commandAgent?.model
+            : {
+                id: command.model.model,
+                providerID: command.model.providerID,
+                ...(command.model.variant === undefined ? {} : { variant: command.model.variant }),
+              }
+        const text = yield* evaluateTemplate(command.template, invocation.prompt.text, services)
+        if (subagent ?? commandAgent?.mode === "subagent") {
+          const parent = yield* services.sessions.get(invocation.sessionID)
+          const selected = yield* services.agents.select(agent ?? parent.agent)
+          const child = yield* services.sessions.create({
+            parentID: parent.id,
+            title: command.description ?? name,
+            agent: selected.id,
+            model: model ?? selected.info?.model ?? parent.model,
+          })
+          yield* services.sessions.prompt({
+            ...invocation.prompt,
+            sessionID: child.id,
+            text: ["You are a subagent spawned by another session.", text].join("\n"),
+            resume: false,
+          })
+          const recovery = {
+            kind: "subagent" as const,
+            parentSessionID: parent.id,
+            childSessionID: child.id,
+            agent: selected.id,
+            description: command.description ?? name,
+          }
+          yield* services.subagents.start(recovery)
+          return
+        }
+        if (agent !== undefined) {
+          const session = yield* ctx.session.get({ sessionID: invocation.sessionID })
+          if (session.agent !== agent) yield* ctx.session.switchAgent({ sessionID: invocation.sessionID, agent })
+        }
+        if (model !== undefined) yield* ctx.session.switchModel({ sessionID: invocation.sessionID, model })
+        yield* ctx.session.prompt({
+          ...invocation.prompt,
+          sessionID: invocation.sessionID,
+          text,
+          delivery: invocation.delivery,
+        })
+      }).pipe(Effect.asVoid),
+  }
+}
 
 function evaluateTemplate(
   template: string,

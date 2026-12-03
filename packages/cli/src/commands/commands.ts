@@ -324,6 +324,58 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
             package: Argument.String("package").pipe(Argument.withDescription("configured package specifier")),
           },
         }),
+        Spec.make("install", {
+          description: "Install a plugin from a registered Claude-style marketplace",
+          params: {
+            plugin: Argument.String("plugin").pipe(
+              Argument.withDescription("Plugin name, optionally qualified as name@marketplace"),
+            ),
+          },
+        }),
+        Spec.make("uninstall", {
+          description: "Uninstall a plugin installed from a marketplace",
+          aliases: ["rm"],
+          params: {
+            plugin: Argument.String("plugin").pipe(
+              Argument.withDescription("Plugin name, optionally qualified as name@marketplace"),
+            ),
+          },
+        }),
+        Spec.make("search", {
+          description: "Search plugins available in registered marketplaces",
+          params: {
+            query: Argument.String("query").pipe(
+              Argument.withDescription("Text to match against plugin names, descriptions, and tags"),
+              Argument.optional,
+            ),
+          },
+        }),
+        Spec.make("marketplace", {
+          description: "Manage plugin marketplaces",
+          commands: [
+            Spec.make("list", {
+              description: "List registered marketplaces",
+            }),
+            Spec.make("add", {
+              description: "Register a Claude-style marketplace from a path, Git URL, or marketplace.json URL",
+              params: {
+                source: Argument.String("source").pipe(
+                  Argument.withDescription("Local directory, Git URL, GitHub shorthand, or JSON URL"),
+                ),
+              },
+            }),
+            Spec.make("remove", {
+              description: "Unregister a marketplace (installed plugins stay until uninstalled)",
+              aliases: ["rm"],
+              params: {
+                name: Argument.String("name").pipe(Argument.withDescription("Marketplace name")),
+              },
+            }),
+            Spec.make("refresh", {
+              description: "Re-read every registered marketplace catalog",
+            }),
+          ],
+        }),
       ],
     }),
     Spec.make("models", {
